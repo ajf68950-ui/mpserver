@@ -1,0 +1,40 @@
+name: netwerkbewaking
+services:
+  netwerkbewaking:
+    image: python:3.12-alpine
+    container_name: netwerkbewaking
+    restart: unless-stopped
+    # Host-netwerk: pings en het routerlogboek (UDP 514) gaan dan direct via de NAS
+    network_mode: host
+    cap_add:
+      - NET_RAW
+    environment:
+      ROUTER: 192.168.178.1
+      PROVIDER: auto
+      INTERNET: 8.8.8.8,1.1.1.1
+      DNS_NAAM: google.nl
+      INTERVAL: "10"
+      WEB_POORT: "8095"
+      SYSLOG_POORT: "514"
+      BEWAAR_DAGEN: "60"
+    volumes:
+      # Zet netwerkbewaking.py in deze map; de logs komen in de submap logs
+      - /DATA/AppData/netwerkbewaking:/data
+    command: ["python", "-u", "/data/netwerkbewaking.py"]
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+  main: netwerkbewaking
+  author: mpserver
+  category: Utilities
+  description:
+    en_us: Bewaakt router, provider, internet en DNS en bewaart het logboek van de router.
+  tagline:
+    en_us: Internetstoringen vastleggen
+  title:
+    en_us: Netwerkbewaking
+  icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/uptime-kuma.png
+  index: /
+  port_map: "8095"
+  scheme: http
