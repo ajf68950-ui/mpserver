@@ -5,6 +5,7 @@ Eén container die:
 - elke 10 seconden de **router**, de **gateway van hollandsnieuwe**, het **internet** (8.8.8.8 en 1.1.1.1)
   en **DNS** (namen opzoeken via de router) test;
 - **storingen** vastlegt met begin, einde, duur en verloop;
+- je **internetadres** (WAN-IP) bijhoudt en opschrijft wanneer het verandert (via het routerlogboek en elke 10 minuten via Cloudflare `1.1.1.1/cdn-cgi/trace`);
 - het **logboek van de Asus-router** ontvangt (syslog, UDP 514) en per dag bewaart;
 - alles laat zien op een webpagina: `http://<ip-van-de-NAS>:8095`.
 
@@ -33,6 +34,7 @@ In `/DATA/AppData/netwerkbewaking/logs` (ook te downloaden via de webpagina):
 | Bestand | Inhoud |
 |---|---|
 | `storingen.json` | Alle storingen met begin, einde, duur en verloop |
+| `wan.json` | Huidig en vorig internetadres |
 | `netwerk-JJJJ-MM-DD.log` | Elke verandering ("provider is WEG"), plus elk uur "nog actief" |
 | `router-JJJJ-MM-DD.log` | Het routerlogboek, met de tijd van de NAS ervoor |
 | `historie-JJJJ-MM-DD.jsonl` | Per minuut hoeveel tests gelukt zijn (voor de tijdlijn) |

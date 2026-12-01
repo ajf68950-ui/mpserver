@@ -25,6 +25,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
+from urllib.request import urlopen
 
 # ---------------------------------------------------------------- instellingen
 
@@ -289,7 +290,67 @@ toestand = {
     "sinds": {n: None for n in ONDERDELEN},
     "syslog": {"actief": False, "fout": None, "laatste": None, "aantal": 0},
     "provider_blokkeert_ping": False,
+    "wan": {"ip": None, "sinds": None, "bron": None, "vorige": None, "laatste_check": None},
 }
+
+# ---------------------------------------------------------------- internetadres (WAN)
+
+WAN_BESTAND = os.path.join(LOGS, "wan.json")
+WAN_INTERVAL = int(os.environ.get("WAN_INTERVAL", "600"))   # seconden tussen controles
+
+
+def _wan_laden():
+    try:
+        with open(WAN_BESTAND, encoding="utf-8") as f:
+            d = json.load(f)
+        toestand["wan"].update({k: d.get(k) for k in ("ip", "sinds", "bron", "vorige")})
+    except (OSError, ValueError):
+        pass
+
+
+def _wan_opslaan():
+    tmp = WAN_BESTAND + ".tmp"
+    with _schrijf_lock:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({k: toestand["wan"][k] for k in ("ip", "sinds", "bron", "vorige")}, f)
+        os.replace(tmp, WAN_BESTAND)
+
+
+def wan_melden(ip, bron):
+    """Nieuw waargenomen internetadres verwerken; schrijft een regel als het veranderd is."""
+    try:
+        ipaddress.ip_address(ip)
+    except ValueError:
+        return
+    with toestand_lock:
+        w = toestand["wan"]
+        w["laatste_check"] = tijd()
+        oud = w["ip"]
+        if ip == oud:
+            return
+        w["vorige"], w["ip"], w["sinds"], w["bron"] = oud, ip, tijd(), bron
+    if oud:
+        gebeurtenis(f"INTERNETADRES VERANDERD: {oud} -> {ip} (gezien via {bron}).")
+    else:
+        gebeurtenis(f"Internetadres: {ip} (gezien via {bron}).")
+    _wan_opslaan()
+
+
+def wan_ophalen():
+    """Vraagt het eigen internetadres op bij Cloudflare (1.1.1.1/cdn-cgi/trace)."""
+    for url in ("https://1.1.1.1/cdn-cgi/trace", "http://1.1.1.1/cdn-cgi/trace"):
+        try:
+            with urlopen(url, timeout=5) as r:
+                tekst = r.read(4096).decode("utf-8", "replace")
+            m = re.search(r"^ip=([0-9a-fA-F:.]+)$", tekst, re.M)
+            if m:
+                wan_melden(m.group(1), "Cloudflare")
+                return
+        except Exception:
+            continue
+
+
+_wan_laden()
 
 STORINGEN_BESTAND = os.path.join(LOGS, "storingen.json")
 
@@ -389,6 +450,8 @@ def monitor():
     laatste_hartslag = time.monotonic()
     laatste_opruim = time.monotonic()
     laatste_zoek = time.monotonic()
+    wan_ophalen()
+    laatste_wan = time.monotonic()
     oude_logs_opruimen()
 
     while True:
@@ -436,6 +499,10 @@ def monitor():
         if time.monotonic() - laatste_hartslag >= 3600:
             gebeurtenis("Nog actief. " + status_tekst(status))
             laatste_hartslag = time.monotonic()
+        if status["internet"] and (time.monotonic() - laatste_wan >= WAN_INTERVAL
+                                   or (veranderd and "internet" in veranderd)):
+            wan_ophalen()
+            laatste_wan = time.monotonic()
         if time.monotonic() - laatste_zoek >= (21600 if PROVIDER else 300):
             provider_bijwerken()
             laatste_zoek = time.monotonic()
@@ -449,6 +516,7 @@ def monitor():
 # ---------------------------------------------------------------- syslog
 
 def syslog_ontvanger():
+    global PROVIDER
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -470,6 +538,14 @@ def syslog_ontvanger():
         tekst = data.decode("utf-8", "replace").strip("\r\n\0 ")
         tekst = re.sub(r"^<\d{1,3}>", "", tekst)
         schrijf_regel(f"router-{nu():%Y-%m-%d}.log", f"{tijd()}  {van[0]}  {tekst}")
+        # Asus meldt een nieuw WAN-adres als "dhcp client: bound <ip>/<masker> via <gateway>"
+        m = re.search(r"dhcp client: bound (\d+\.\d+\.\d+\.\d+)/\S+ via (\d+\.\d+\.\d+\.\d+)", tekst)
+        if m:
+            wan_melden(m.group(1), "routerlogboek")
+            if PROVIDER_INSTELLING.lower() == "auto" and m.group(2) != PROVIDER:
+                gebeurtenis(f"Gateway van de provider volgens de router: {m.group(2)}"
+                            + (f" (was {PROVIDER})" if PROVIDER else ""))
+                PROVIDER = m.group(2)
         with toestand_lock:
             toestand["syslog"]["laatste"] = tijd()
             toestand["syslog"]["aantal"] += 1
@@ -706,6 +782,10 @@ async function status(){
    const v=s.status[n];const c=v===null?'':(v?'ok':'weg');
    return `<div class="tegel ${c}"><div class="naam">${n}</div><div class="st">${v===null?'...':(v?'Werkt':'Weg')}</div>
    <div class="klein">${esc(s.uitleg[n])}</div><div class="klein">sinds ${esc(s.sinds[n]||'-')}</div></div>`;}).join('')+
+   `<div class="tegel ${s.wan.ip?'ok':''}"><div class="naam">Internetadres</div>
+   <div class="st" style="font-size:17px">${esc(s.wan.ip||'onbekend')}</div>
+   <div class="klein">sinds ${esc(s.wan.sinds||'-')}</div>
+   <div class="klein">${s.wan.vorige?'vorige '+esc(s.wan.vorige):'gateway '+esc((s.uitleg.provider.match(/\(([^)]*)\)/)||[,'-'])[1])}</div></div>`+
    `<div class="tegel ${s.syslog.actief?'ok':'weg'}"><div class="naam">Routerlogboek</div>
    <div class="st">${s.syslog.actief?(s.syslog.aantal?'Ontvangt':'Wacht'):'Fout'}</div>
    <div class="klein">${s.syslog.fout?esc(s.syslog.fout):(s.syslog.aantal+' regels ontvangen')}</div>
