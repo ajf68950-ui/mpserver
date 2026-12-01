@@ -38,3 +38,9 @@ In [`minecraft/scripts`](minecraft/scripts):
 
 - `Start-alles.bat` en `Start-alles inc  s backup.bat` (in de hoofdmap van de server): servers en website afsluiten, backup, eigen plugins bijwerken, alles starten.
 - `eigen-plugins-bijwerken.ps1` (in `Resources`): zet de nieuwste jars uit `Resources\eigen-plugins` in `MPServerSMP\plugins`, met de juiste naam; een nieuwere versie in `plugins` gaat ook terug naar `Resources\eigen-plugins`.
+
+## Netwerk
+
+In [`netwerk`](netwerk) staan scripts voor de server-pc die internetstoringen vastleggen: een monitor
+die router, provider, internet en DNS test, en een ontvanger die het logboek van de Asus-router bewaart.
+Zie [`netwerk/LEESMIJ.md`](netwerk/LEESMIJ.md).
